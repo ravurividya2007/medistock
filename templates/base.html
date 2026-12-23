@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} | MediStock</title>
+<style>
+:root{--bg:#f0fdfa;--card:#fff;--ink:#0f2e2a;--muted:#5b7a75;--line:#d5ebe6;--brand:#0d9488}
+body.dark{--bg:#0b1716;--card:#132624;--ink:#e2f3f0;--muted:#8fb3ad;--line:#24413d}
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+nav{background:var(--card);display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line)}
+nav strong{font-size:20px;margin-right:auto;color:var(--brand)}
+nav a{padding:6px 14px;border-radius:20px;text-decoration:none;color:var(--ink)}
+nav a.active,nav a:hover{background:var(--brand);color:#fff}
+header{background:linear-gradient(120deg,#0f766e,#22c55e);color:#fff;padding:24px 20px}
+main{max-width:1000px;margin:auto;padding:20px}
+h3{font-size:16px;margin-bottom:10px}
+.panel,.card{background:var(--card);border-radius:14px;padding:18px;box-shadow:0 4px 14px #0d94881f}
+.panel{margin-bottom:20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:20px}
+.card{border-left:5px solid var(--brand)}
+.card.ok{border-color:#16a34a}.card.warn{border-color:#f59e0b}.card.bad{border-color:#dc2626}
+.card b{display:block;font-size:32px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+label{font-size:13px;color:var(--muted)}
+input,button,.btn{padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--card);color:var(--ink)}
+input{width:100%}
+button,.btn{cursor:pointer;text-decoration:none}
+.btn{display:inline-block;margin-bottom:10px}
+form>button{background:var(--brand);color:#fff;align-self:end}
+td button{margin-right:4px;padding:4px 10px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:560px;margin-top:10px}
+th{font-size:13px;color:var(--muted);text-transform:uppercase}
+th,td{padding:10px;text-align:left;border-bottom:1px solid var(--line)}
+.badge{padding:2px 10px;border-radius:12px;font-size:13px;background:#dcfce7;color:#166534}
+.badge.bad{background:#fee2e2;color:#991b1b}
+.badge.warn{background:#fef3c7;color:#92400e}
+#msg{min-height:22px;margin-top:8px}
+.err{color:#dc2626}.good{color:#16a34a}
+</style>
+</head>
+<body>
+<nav>
+  <strong>💊 MediStock</strong>
+  <a href="/dashboard" class="{{ 'active' if active_page == 'dashboard' }}">Dashboard</a>
+  <a href="/add" class="{{ 'active' if active_page == 'add' }}">Add medicine</a>
+  <a href="/" class="{{ 'active' if active_page == 'inventory' }}">Inventory</a>
+  <a href="/alerts" class="{{ 'active' if active_page == 'alerts' }}">Alerts</a>
+  <a href="/orders" class="{{ 'active' if active_page == 'orders' }}">Orders</a>
+  <a href="/logout">Logout</a>
+  <button type="button" id="theme" aria-label="Dark mode">🌙</button>
+</nav>
+<header><h1>{% block heading %}{% endblock %}</h1></header>
+<main>{% block content %}{% endblock %}</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const daysLeft = m => (new Date(m.expiry) - new Date()) / 864e5;
+
+function status(m) {
+  if (daysLeft(m) < 0) return ["Expired", "bad"];
+  if (m.quantity == 0) return ["Out of stock", "bad"];
+  if (m.quantity <= m.reorder) return ["Low stock", "warn"];
+  if (daysLeft(m) <= 90) return ["Expiring soon", "warn"];
+  return ["OK", ""];
+}
+
+function parseCode(text) {
+  const out = {code: text.trim()};
+  const t = text.replace(/^\]\w\d/, "").replace(/^\x1d/, "");
+  const date = v => {
+    const m = /^(\d\d)(\d\d)(\d\d)$/.exec(v || "");
+    if (!m) return "";
+    const y = 2000 + +m[1], mo = +m[2];
+    if (mo < 1 || mo > 12) return "";
+    const d = +m[3] || new Date(y, mo, 0).getDate();
+    return `${y}-${m[2]}-${String(d).padStart(2, "0")}`;
+  };
+  const ai = {};
+  if (/^\(\d\d\)/.test(t)) {
+    for (const [, k, v] of t.matchAll(/\((\d\d)\)([^(\x1d]+)/g)) ai[k] = v;
+  } else if (/^01\d{14}/.test(t)) {
+    let s = t;
+    while (s.length > 2) {
+      const k = s.slice(0, 2);
+      let n = k === "01" ? 14 : ["11", "17"].includes(k) ? 6 : 0;
+      if (!n && !["10", "21"].includes(k)) break;
+      s = s.slice(2);
+      if (!n) n = s.indexOf("\x1d") < 0 ? s.length : s.indexOf("\x1d");
+      ai[k] = s.slice(0, n);
+      s = s.slice(n).replace(/^\x1d/, "");
+    }
+  }
+  if (ai["01"]) out.code = ai["01"];
+  if (ai["10"]) out.batch = ai["10"];
+  if (ai["17"]) out.expiry = date(ai["17"]);
+
+  const find = re => (re.exec(text) || [])[1]?.trim();
+  out.name = find(/brand(?: name)?\s*[:=-]\s*([^\n\r;,|]+)/i);
+  out.batch ||= find(/(?:batch|b\.? ?no|lot)[^:=\n]*[:=]\s*([^\n\r;,| ]+)/i);
+  if (!out.expiry) {
+    const e = find(/exp[^:=\n]*[:=]\s*([0-9A-Za-z\/. -]+)/i);
+    const m = /^(?:(\d\d)[\/.-])?(\d\d|[A-Za-z]{3})[A-Za-z]*[\/. -](\d{4}|\d\d)$/.exec(e || "");
+    if (m) {
+      const mo = +m[2] || "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(m[2].toLowerCase()) / 3 + 1;
+      const y = m[3].length === 2 ? "20" + m[3] : m[3];
+      if (Number.isInteger(mo) && mo >= 1 && mo <= 12)
+        out.expiry = date(y.slice(2) + String(mo).padStart(2, "0") + (m[1] || "00"));
+    }
+  }
+  return out;
+}
+
+async function getItems() {
+  const res = await fetch("/api/medicines");
+  if (!res.ok) throw new Error();
+  return res.json();
+}
+
+if (localStorage.theme === "dark") document.body.classList.add("dark");
+$("theme").onclick = () => {
+  localStorage.theme = document.body.classList.toggle("dark") ? "dark" : "light";
+};
+</script>
+{% block script %}{% endblock %}
+</body>
+</html>

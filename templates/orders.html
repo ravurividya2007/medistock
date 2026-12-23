@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% set active_page = "orders" %}
+{% block title %}Orders{% endblock %}
+{% block heading %}Orders{% endblock %}
+{% block content %}
+<div class="panel">
+  <p style="color:var(--muted)">Orders are placed only after the email recipient approves them.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Requested (UTC)</th><th>Medicines</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for o in orders %}
+      <tr>
+        <td>{{ o.created }}</td>
+        <td>{% for x in o["items"] %}{{ x.name }} ({{ x.qty }}){% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <td><span class="badge {{ 'bad' if o.status == 'rejected' else ('warn' if o.status == 'pending' else '') }}">{{ o.status }}</span></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="3">No orders yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

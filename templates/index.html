@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% set active_page = "inventory" %}
+{% block title %}Inventory{% endblock %}
+{% block heading %}Inventory{% endblock %}
+{% block content %}
+<style>#reader{max-width:420px;margin:10px 0}.bar{display:flex;gap:8px;flex-wrap:wrap}.bar input{flex:1;min-width:200px}</style>
+<div class="panel">
+  <a class="btn" href="/export">Download CSV</a>
+  <div class="bar">
+    <input id="search" placeholder="Search by name, batch or barcode" aria-label="Search">
+    <button type="button" id="mic">🎤 Voice</button>
+    <button type="button" id="scan">📷 Scan</button>
+  </div>
+  <div id="scanner" hidden>
+    <div id="reader"></div>
+    <button type="button" id="stopScan">Cancel scan</button>
+  </div>
+  <p id="msg" role="status"></p>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Barcode</th><th>Batch</th><th>Qty</th><th>Expiry</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+</div>
+{% endblock %}
+{% block script %}
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+let items = [];
+
+function render() {
+  const q = $("search").value.toLowerCase().trim();
+  $("rows").innerHTML = items
+    .filter(m => (m.name + " " + m.batch + " " + (m.barcode || "")).toLowerCase().includes(q))
+    .map(m => {
+      const [t, c] = status(m);
+      return `<tr><td>${esc(m.name)}</td><td>${esc(m.barcode || "")}</td><td>${esc(m.batch)}</td><td>${Number(m.quantity)}</td>
+        <td>${esc(m.expiry)}</td><td><span class="badge ${c}">${t}</span></td>
+        <td><button data-id="${m.id}" data-step="1">+</button>
+        <button data-id="${m.id}" data-step="-1">−</button>
+        <button data-id="${m.id}">Delete</button></td></tr>`;
+    }).join("") || `<tr><td colspan="7">No medicines found.</td></tr>`;
+}
+
+async function load() {
+  try {
+    items = await getItems();
+    $("msg").textContent = "";
+    render();
+  } catch {
+    $("msg").innerHTML = '<span class="err">Couldn\'t reach the server. Check that Flask is running.</span>';
+  }
+}
+
+async function change(method, id, body) {
+  try {
+    const res = await fetch("/api/medicines/" + id, {
+      method,
+      headers: {"Content-Type": "application/json"},
+      body: body && JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error();
+    load();
+  } catch {
+    $("msg").innerHTML = '<span class="err">Update failed. Try again.</span>';
+  }
+}
+
+// Voice search (Chrome). Change "en-IN" to "te-IN" for Telugu.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+$("mic").onclick = () => {
+  if (!SR) {
+    $("msg").innerHTML = '<span class="err">Voice search works in Google Chrome.</span>';
+    return;
+  }
+  const r = new SR();
+  r.lang = "en-IN";
+  $("msg").textContent = "Listening...";
+  r.onresult = e => {
+    $("search").value = e.results[0][0].transcript.replace(/\.$/, "");
+    $("msg").textContent = "";
+    render();
+  };
+  r.onerror = () => {
+    $("msg").innerHTML = '<span class="err">Could not hear you. Allow the microphone and try again.</span>';
+  };
+  r.start();
+};
+
+// Barcode scan to find a medicine
+let scanner = null;
+async function stopScan() {
+  try { if (scanner) { await scanner.stop(); scanner.clear(); } } catch (e) {}
+  scanner = null;
+  $("scanner").hidden = true;
+}
+$("scan").onclick = async () => {
+  if (typeof Html5Qrcode === "undefined") {
+    $("msg").innerHTML = '<span class="err">Scanner could not load. Check your internet connection.</span>';
+    return;
+  }
+  $("scanner").hidden = false;
+  scanner = new Html5Qrcode("reader");
+  try {
+    await scanner.start({facingMode: "environment"}, {fps: 10, qrbox: 250},
+      code => {
+        code = parseCode(code).code;
+        $("search").value = code;
+        stopScan();
+        render();
+        if (!items.some(m => m.barcode === code))
+          $("msg").innerHTML = '<span class="err">No medicine with this barcode. Add it on the Add medicine page.</span>';
+      }, () => {});
+  } catch {
+    $("msg").innerHTML = '<span class="err">Camera not available. Allow camera access and try again.</span>';
+    stopScan();
+  }
+};
+$("stopScan").onclick = stopScan;
+
+$("search").oninput = render;
+$("rows").onclick = e => {
+  const {id, step} = e.target.dataset;
+  if (!id) return;
+  const m = items.find(x => x.id == id);
+  if (step) change("PUT", id, {quantity: Math.max(0, +m.quantity + +step)});
+  else if (confirm("Delete " + m.name + "?")) change("DELETE", id);
+};
+load();
+</script>
+{% endblock %}

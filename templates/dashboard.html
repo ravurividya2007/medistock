@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% set active_page = "dashboard" %}
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+{% block content %}
+<div class="cards">
+  <div class="card"><b id="total">0</b>Medicines</div>
+  <div class="card ok"><b id="units">0</b>Total units</div>
+  <div class="card warn"><b id="low">0</b>Low or out of stock</div>
+  <div class="card bad"><b id="expiry">0</b>Expiring or expired</div>
+</div>
+<p id="msg"></p>
+<div class="panel"><h3>Stock levels</h3><div style="height:280px"><canvas id="bar"></canvas></div></div>
+<div class="panel"><h3>Stock status</h3><div style="height:260px"><canvas id="pie"></canvas></div></div>
+{% endblock %}
+{% block script %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script>
+(async () => {
+  try {
+    const items = await getItems();
+    $("total").textContent = items.length;
+    $("units").textContent = items.reduce((s, m) => s + m.quantity, 0);
+    $("low").textContent = items.filter(m => m.quantity <= m.reorder).length;
+    $("expiry").textContent = items.filter(m => daysLeft(m) <= 90).length;
+
+    new Chart($("bar"), {
+      type: "bar",
+      data: {
+        labels: items.map(m => m.name),
+        datasets: [
+          {label: "Quantity", data: items.map(m => m.quantity), backgroundColor: "#0d9488"},
+          {label: "Reorder level", data: items.map(m => m.reorder), backgroundColor: "#f59e0b"}
+        ]
+      },
+      options: {maintainAspectRatio: false}
+    });
+
+    const names = ["OK", "Low stock", "Out of stock", "Expiring soon", "Expired"];
+    new Chart($("pie"), {
+      type: "doughnut",
+      data: {
+        labels: names,
+        datasets: [{
+          data: names.map(n => items.filter(m => status(m)[0] === n).length),
+          backgroundColor: ["#16a34a", "#f59e0b", "#dc2626", "#eab308", "#7f1d1d"]
+        }]
+      },
+      options: {maintainAspectRatio: false}
+    });
+  } catch {
+    $("msg").innerHTML = '<span class="err">Couldn\'t load data or charts. Check Flask and your internet.</span>';
+  }
+})();
+</script>
+{% endblock %}

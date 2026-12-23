@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% set active_page = "alerts" %}
+{% block title %}Alerts{% endblock %}
+{% block heading %}Alerts{% endblock %}
+{% block content %}
+<div class="panel">
+  <h3>Reports and reorders</h3>
+  <p style="color:var(--muted)">The monthly report goes out on the 1st at 9:00 and the low stock check runs daily at 9:30, while the server is running. You can also trigger them now.</p>
+  <p style="margin-top:10px">
+    <button type="button" id="report">Send report now</button>
+    <button type="button" id="reorder">Request reorder approval</button>
+  </p>
+  <p id="msg"></p>
+</div>
+<div class="panel">
+  <h3>Low or out of stock</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Batch</th><th>Qty</th><th>Reorder level</th></tr></thead>
+    <tbody id="low"></tbody>
+  </table></div>
+</div>
+<div class="panel">
+  <h3>Expiring within 90 days or expired</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Batch</th><th>Expiry</th><th>Status</th></tr></thead>
+    <tbody id="exp"></tbody>
+  </table></div>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+async function post(url) {
+  const res = await fetch(url, {method: "POST"});
+  if (!res.ok) throw new Error();
+  return res.json();
+}
+$("report").onclick = async () => {
+  try {
+    const r = await post("/api/report/send");
+    $("msg").innerHTML = r.sent ? '<span class="good">Report sent to your email.</span>' : '<span class="err">Could not send the report.</span>';
+  } catch { $("msg").innerHTML = '<span class="err">Request failed.</span>'; }
+};
+$("reorder").onclick = async () => {
+  const text = {
+    sent: '<span class="good">Approval email sent. Nothing is ordered until it is approved.</span>',
+    pending: '<span class="err">An approval request is already waiting. Check Orders.</span>',
+    none: '<span class="good">No low stock medicines right now.</span>'
+  };
+  try {
+    const r = await post("/api/orders/request");
+    $("msg").innerHTML = text[r.status];
+  } catch { $("msg").innerHTML = '<span class="err">Request failed.</span>'; }
+};
+
+(async () => {
+  try {
+    const items = await getItems();
+    $("low").innerHTML = items.filter(m => m.quantity <= m.reorder).map(m =>
+      `<tr><td>${esc(m.name)}</td><td>${esc(m.batch)}</td><td>${Number(m.quantity)}</td><td>${Number(m.reorder)}</td></tr>`
+    ).join("") || `<tr><td colspan="4">No low stock items.</td></tr>`;
+    $("exp").innerHTML = items.filter(m => daysLeft(m) <= 90).map(m =>
+      `<tr><td>${esc(m.name)}</td><td>${esc(m.batch)}</td><td>${esc(m.expiry)}</td>
+       <td><span class="badge bad">${daysLeft(m) < 0 ? "Expired" : "Expiring soon"}</span></td></tr>`
+    ).join("") || `<tr><td colspan="4">No expiring items.</td></tr>`;
+  } catch {
+    $("msg").innerHTML = '<span class="err">Couldn\'t load data. Check that Flask is running.</span>';
+  }
+})();
+</script>
+{% endblock %}

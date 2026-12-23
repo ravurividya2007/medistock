@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% set active_page = "add" %}
+{% block title %}Add medicine{% endblock %}
+{% block heading %}Add medicine{% endblock %}
+{% block content %}
+<style>#reader{max-width:420px;margin-top:10px}.row{display:flex;gap:8px}.row button{white-space:nowrap}</style>
+<div class="panel">
+  <form id="form">
+    <label>Name<input name="name" required></label>
+    <label>Barcode
+      <span class="row"><input name="barcode" id="barcode"><button type="button" id="scan">Scan</button></span>
+    </label>
+    <label>Batch number<input name="batch" required></label>
+    <label>Quantity<input name="quantity" type="number" min="0" required></label>
+    <label>Reorder level<input name="reorder" type="number" min="0" value="20" required></label>
+    <label>Expiry date<input name="expiry" type="date" required></label>
+    <button>Add medicine</button>
+  </form>
+  <div id="scanner" hidden>
+    <div id="reader"></div>
+    <button type="button" id="stopScan">Cancel scan</button>
+  </div>
+  <p id="msg" role="status"></p>
+</div>
+{% endblock %}
+{% block script %}
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+let scanner = null;
+
+async function fillFromCode(text) {
+  const d = parseCode(text), f = $("form").elements;
+  f.barcode.value = d.code;
+  if (!d.name) {
+    try { d.name = (await getItems()).find(m => m.barcode === d.code)?.name; } catch {}
+  }
+  for (const k of ["name", "batch", "expiry"]) f[k].value = d[k] || "";
+  $("msg").textContent = "Scanned. Check the details against the pack and fill in the rest.";
+}
+
+async function stopScan() {
+  try { if (scanner) { await scanner.stop(); scanner.clear(); } } catch (e) {}
+  scanner = null;
+  $("scanner").hidden = true;
+}
+$("scan").onclick = async () => {
+  if (typeof Html5Qrcode === "undefined") {
+    $("msg").innerHTML = '<span class="err">Scanner could not load. Check your internet connection.</span>';
+    return;
+  }
+  $("scanner").hidden = false;
+  scanner = new Html5Qrcode("reader");
+  try {
+    await scanner.start({facingMode: "environment"}, {fps: 10, qrbox: 250},
+      code => { fillFromCode(code); stopScan(); }, () => {});
+  } catch {
+    $("msg").innerHTML = '<span class="err">Camera not available. Allow camera access and try again.</span>';
+    stopScan();
+  }
+};
+$("stopScan").onclick = stopScan;
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const form = e.target;
+  const d = Object.fromEntries(new FormData(form));
+  d.quantity = +d.quantity;
+  d.reorder = +d.reorder;
+  try {
+    const res = await fetch("/api/medicines", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(d)
+    });
+    if (!res.ok) throw new Error();
+    form.reset();
+    $("msg").innerHTML = '<span class="good">Medicine added. Check Inventory.</span>';
+  } catch {
+    $("msg").innerHTML = '<span class="err">Couldn\'t add the medicine. Check that Flask is running.</span>';
+  }
+};
+</script>
+{% endblock %}

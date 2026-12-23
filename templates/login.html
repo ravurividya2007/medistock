@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login | MediStock</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:linear-gradient(120deg,#0f766e,#22c55e);min-height:100vh;display:grid;place-items:center;padding:16px;color:#0f2e2a}
+form{background:#fff;border-radius:14px;padding:28px;width:min(360px,100%);display:grid;gap:12px}
+input,button{width:100%;padding:10px;border:1px solid #d5ebe6;border-radius:8px;font:inherit}
+button{background:#0d9488;color:#fff;cursor:pointer}
+.err{color:#dc2626}
+</style>
+</head>
+<body>
+<form method="post">
+  <h1>💊 MediStock</h1>
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  <label>Username<input name="username" required></label>
+  <label>Password<input name="password" type="password" required></label>
+  <button>Login</button>
+</form>
+</body>
+</html>
